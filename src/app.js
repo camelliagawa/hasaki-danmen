@@ -123,7 +123,7 @@
       tick: { label: '目盛の数値', show: true },
       xr: { label: 'X軸の数値', axis: { min: '', max: '', dtick: '', digits: '' } },
       yr: { label: 'Y軸の数値', axis: { min: '', max: '', dtick: '0.2', digits: '' } },
-      font: { label: '文字サイズ', num: 12 },
+      font: { label: '文字サイズ', num: 18 },
     },
     thick: {
       title: { label: 'タイトル', show: false, text: '厚み曲線' },
@@ -133,7 +133,7 @@
       tick: { label: '目盛の数値', show: true },
       xr: { label: 'X軸の数値', axis: { min: '', max: '', dtick: '', digits: '' } },
       yr: { label: 'Y軸の数値', axis: { min: '', max: '', dtick: '', digits: '' } },
-      font: { label: '文字サイズ', num: 12 },
+      font: { label: '文字サイズ', num: 18 },
     },
     diff: {
       title: { label: 'タイトル', show: false, text: '厚みの変化' },
@@ -144,7 +144,7 @@
       tick: { label: '目盛の数値', show: true },
       xr: { label: 'X軸の数値', axis: { min: '', max: '', dtick: '', digits: '' } },
       yr: { label: 'Y軸の数値', axis: { min: '', max: '', dtick: '', digits: '' } },
-      font: { label: '文字サイズ', num: 12 },
+      font: { label: '文字サイズ', num: 18 },
     },
   };
   const LABEL_KEY = 'hasaki-danmen-labels';
@@ -170,6 +170,8 @@
     layout.xaxis.title = { text: lblText(g, 'x') };
     layout.yaxis.title = { text: lblText(g, 'y') };
     layout.xaxis.showticklabels = layout.yaxis.showticklabels = L.tick.show !== false;
+    // 文字を大きくしても軸の名前・目盛の数値が切れないよう余白を自動調整
+    layout.xaxis.automargin = layout.yaxis.automargin = true;
     layout.showlegend = L.legend.show !== false;
     layout.font = { size: L.font.num };
     // 背景は透明（PNG保存時も透明。画面上はカードの白地が透ける）
