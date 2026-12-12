@@ -23,8 +23,10 @@
     state.sets.push(set);
     return set;
   }
-  addSet('研磨前');
-  addSet('研磨後');
+  // 初期表示するセット（「全て削除」でもこの3つに戻る）
+  const DEFAULT_SETS = ['研磨前', '研磨後', '手研磨'];
+  const addDefaultSets = () => DEFAULT_SETS.forEach(n => addSet(n));
+  addDefaultSets();
 
   const allFiles = () => state.sets.flatMap(s => [s.R, s.L].filter(Boolean));
   const findFile = id => allFiles().find(f => f.id === id);
@@ -349,7 +351,7 @@
           <button class="small" data-act="swap" title="右面と左面を入れ替え">左右入替</button>
           ${state.sets.indexOf(s) > 0 ? '<button class="small" data-act="up" title="ファイル（とZ移動・傾き）を上のセットと入れ替え。セット名・色はそのまま">⇅上と入替</button>' : ''}
           <button class="small" data-act="clear" title="ファイルを外して枠を空にする（枠は残る）">空にする</button>
-          ${state.sets.length > 2 ? '<button class="small" data-act="del" title="このセットの枠ごと削除">セット削除</button>' : ''}
+          ${state.sets.length > DEFAULT_SETS.length ? '<button class="small" data-act="del" title="このセットの枠ごと削除">セット削除</button>' : ''}
         </div>
         <div class="slots">${slot('R')}${slot('L')}</div>${warn}${gapWarn(s)}
         ${zRow(s)}
@@ -819,7 +821,7 @@
   $('addSet').onclick = () => { addSet(); refreshAll(); };
   $('clearAll').onclick = () => {
     if (!confirm('読み込んだファイルを全て削除し、セットを初期状態に戻しますか？')) return;
-    state.sets = []; addSet('研磨前'); addSet('研磨後'); state.selectedId = null; refreshAll();
+    state.sets = []; addDefaultSets(); state.selectedId = null; refreshAll();
   };
   $('redetectAll').onclick = () => { allFiles().forEach(detect); refreshAll(); };
   $('levelOn').onchange = refreshAll;
