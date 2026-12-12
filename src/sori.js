@@ -14,6 +14,7 @@
     selectedId: null,     // 生データ確認グラフに表示するファイル
     nextId: 1,
     pickTarget: null,     // クリックでファイル選択したときの投入先 {setId, side}
+    overlay: false,       // 測定データのグラフでセットを重ね合わせる
   };
 
   function addSet(name) {
@@ -293,13 +294,30 @@
   function renderRawBoth() {
     const el = $('plotRawBoth');
     const byY = $('rawAxis').value === 'y';
-    const traces = [];
+    const overlay = state.overlay, level = overlay && $('rawLevel').checked;
+    // 重ね合わせ: セットごとに中心線（片面のみはその面）の直線を基準にし、その高さ（と傾き）をそろえる
+    const refLine = s => {
+      const d = s.an && (s.an.devM || s.an.devR || s.an.devL);
+      return d && d.line;
+    };
+    const items = [];
     for (const s of state.sets.filter(v => v.visible)) {
+      const ln = overlay ? refLine(s) : null;
       for (const side of ['R', 'L']) {
         const p = s.faces && s.faces[side], f = s[side];
         if (!p || !p.x.length) continue;
+        const ys = Array.from(p.z, (z, i) => !ln ? z : z - (level ? ln.a + ln.b * p.x[i] : ln.a + ln.b * (s.an.u[0] + s.an.u[s.an.u.length - 1]) / 2));
+        items.push({ s, side, f, p, ys });
+      }
+    }
+    // 縦軸を 0 から: 表示する全データの最小値を 0 にする（全セット共通のずらし量）
+    let zmin = Infinity;
+    for (const it of items) for (const v of it.ys) if (v < zmin) zmin = v;
+    const traces = [];
+    for (const { s, side, f, p, ys } of items) {
+      {
         const xs = Array.from(p.x, u => byY ? (f.reverseX ? s.end - u : s.end + u) : u);
-        traces.push({ type: 'scatter', mode: 'lines', x: xs, y: Array.from(p.z), name: `${s.name} ${SIDE_JP[side]}`,
+        traces.push({ type: 'scatter', mode: 'lines', x: xs, y: ys.map(v => v - zmin), name: `${s.name} ${SIDE_JP[side]}`,
           line: lineOf(s, side === 'L' ? { color: lighten(s.color, 0.45) } : {}),
           hovertemplate: `${esc(s.name)} ${SIDE_JP[side]}<br>%{x:.1f} mm: %{y:.4f} mm<extra></extra>` });
       }
@@ -307,6 +325,7 @@
     if (!traces.length) return emptyPlot(el, 'ファイルを読み込むとここにグラフが表示されます');
     const lay = baseLayout();
     lay.yaxis.zeroline = false;
+    lay.yaxis.rangemode = 'tozero';
     draw(el, traces, 'raw', lay);
   }
 
@@ -589,10 +608,10 @@
 
   // ---------- 設定ファイルの書き出し・読み込み ----------
 
-  const DISPLAY_IDS = ['rangeFrom', 'rangeTo', 'commonRange', 'lineMode', 'endWin', 'smoothW', 'detAngle', 'nudgeStep', 'faceSel', 'rawAxis', 'csvPitch'];
+  const DISPLAY_IDS = ['rangeFrom', 'rangeTo', 'commonRange', 'lineMode', 'endWin', 'smoothW', 'detAngle', 'nudgeStep', 'faceSel', 'rawAxis', 'rawLevel', 'csvPitch'];
 
   function exportSettings() {
-    const display = {};
+    const display = { rawOverlay: state.overlay };
     for (const id of DISPLAY_IDS) { const el = $(id); display[id] = el.type === 'checkbox' ? el.checked : el.value; }
     UI.downloadJson('刃の反りビューア_設定.json', {
       app: 'hasaki-sori', version: 1, saved: new Date().toISOString(), labels, display,
@@ -612,6 +631,7 @@
       const el = $(id);
       if (el.type === 'checkbox') el.checked = !!d[id]; else el.value = d[id];
     }
+    if (typeof d.rawOverlay === 'boolean') { state.overlay = d.rawOverlay; $('rawOverlay').classList.toggle('on', state.overlay); }
     (data.sets || []).forEach((v, i) => {
       const s = state.sets[i] || addSet(v.name);
       if (v.name) s.name = v.name;
@@ -668,6 +688,9 @@
   ['rangeFrom', 'rangeTo', 'commonRange', 'lineMode', 'endWin', 'smoothW'].forEach(id => $(id).onchange = refreshAll);
   $('faceSel').onchange = renderFaces;
   $('rawAxis').onchange = renderRawBoth;
+  $('rawLevel').onchange = renderRawBoth;
+  function setOverlay(v) { state.overlay = !!v; $('rawOverlay').classList.toggle('on', state.overlay); renderRawBoth(); }
+  $('rawOverlay').onclick = () => setOverlay(!state.overlay);
 
   refreshAll();
 })();

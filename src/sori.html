@@ -71,6 +71,17 @@
 
   <div>
     <section class="card">
+      <h2>測定データ（両面の高さ）<span class="sp"></span>
+        <button class="small" id="rawOverlay" title="セットごとに上下位置をそろえて包丁を重ねる">重ね合わせ</button>
+        <label class="muted" title="重ね合わせのとき、置き方の傾き（中心線の直線）を除いて水平にそろえる"><input type="checkbox" id="rawLevel" checked>傾きもそろえる</label>
+        <label class="muted">横軸</label><select id="rawAxis"><option value="y" selected>測定Y</option><option value="u">切っ先の端から</option></select>
+        <button class="small" id="lblBtn_raw" title="グラフ内の文字の表示/非表示・文言を変更">表記</button><button class="small" id="pngRawBoth">PNG保存</button></h2>
+      <div id="lbl_raw" class="lblPanel"></div>
+      <div class="muted">右面・左面の測定値そのまま（傾きを除かない）。左面は上が正になるよう Z を反転しています。切っ先の端（段差）より先のデータは自動で除いています。縦軸は一番低い点を 0 にしています（高さの絶対値に意味はなく、上下の間隔＝厚みを表します）。「重ね合わせ」はセットごとに中心線の高さ（「傾きもそろえる」では中心線の傾きも）をそろえます。右面は濃い線、左面は薄い線です。</div>
+      <div id="plotRawBoth" class="plot"></div>
+    </section>
+
+    <section class="card">
       <h2>B. 刃全体の反り（中心線 = (右面+左面)/2）<span class="sp"></span><button class="small" id="lblBtn_bend" title="グラフ内の文字の表示/非表示・文言を変更">表記</button><button class="small" id="pngBend">PNG保存</button></h2>
       <div id="lbl_bend" class="lblPanel"></div>
       <div class="muted">右面と左面の真ん中の線から傾きを除いたもの。プラスは右面側（上）への反り。両面が同じ向きに曲がっている量＝刃そのものの曲がりです。</div>
@@ -105,15 +116,6 @@
       <div id="lbl_tdiff" class="lblPanel"></div>
       <div class="muted">差 = 各セットの厚み − 基準セットの厚み。マイナスは薄くなった量。</div>
       <div id="plotTDiff" class="plot"></div>
-    </section>
-
-    <section class="card">
-      <h2>測定データ（両面の高さ）<span class="sp"></span>
-        <label class="muted">横軸</label><select id="rawAxis"><option value="y" selected>測定Y</option><option value="u">切っ先の端から</option></select>
-        <button class="small" id="lblBtn_raw" title="グラフ内の文字の表示/非表示・文言を変更">表記</button><button class="small" id="pngRawBoth">PNG保存</button></h2>
-      <div id="lbl_raw" class="lblPanel"></div>
-      <div class="muted">右面・左面の測定値そのまま（傾きを除かない）。左面は上が正になるよう Z を反転しています。切っ先の端（段差）より先のデータは自動で除いています。右面は濃い線、左面は薄い線です。</div>
-      <div id="plotRawBoth" class="plot"></div>
     </section>
 
     <section class="card">
