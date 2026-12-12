@@ -3,6 +3,7 @@
   'use strict';
   const C = window.HasakiCore;
   const $ = id => document.getElementById(id);
+  const esc = HasakiUI.esc;
   const COLORS = ['#2563eb', '#dc2626', '#16a34a', '#9333ea', '#ea580c', '#0891b2', '#ca8a04', '#db2777', '#4b5563', '#65a30d'];
   const SIDE_JP = { R: '右面', L: '左面' };
 
@@ -147,82 +148,12 @@
       font: { label: '文字サイズ', num: 18 },
     },
   };
-  const LABEL_KEY = 'hasaki-danmen-labels';
-  const labels = JSON.parse(JSON.stringify(LABEL_DEFS));
-  try {
-    const saved = JSON.parse(localStorage.getItem(LABEL_KEY) || '{}');
-    for (const g in labels) for (const k in labels[g]) if (saved[g] && saved[g][k]) {
-      const ax = labels[g][k].axis;
-      Object.assign(labels[g][k], saved[g][k]);
-      if (ax) labels[g][k].axis = Object.assign({}, ax, saved[g][k].axis);
-    }
-  } catch (e) { /* 保存領域が使えない環境では既定値 */ }
-  function saveLabels() { try { localStorage.setItem(LABEL_KEY, JSON.stringify(labels)); } catch (e) { /* 無視 */ } }
-
-  const lblText = (g, k) => { const it = labels[g][k]; return it.show === false ? '' : it.text; };
-
-  // 表記設定をレイアウトに反映
-  function applyLabels(g, layout) {
-    const L = labels[g];
-    const t = lblText(g, 'title');
-    layout.title = t ? { text: t, x: 0.5, xanchor: 'center' } : undefined;
-    layout.margin = Object.assign({}, layout.margin, { t: t ? 40 + L.font.num : 10 });
-    layout.xaxis.title = { text: lblText(g, 'x') };
-    layout.yaxis.title = { text: lblText(g, 'y') };
-    layout.xaxis.showticklabels = layout.yaxis.showticklabels = L.tick.show !== false;
-    // 文字を大きくしても軸の名前・目盛の数値が切れないよう余白を自動調整
-    layout.xaxis.automargin = layout.yaxis.automargin = true;
-    layout.showlegend = L.legend.show !== false;
-    layout.font = { size: L.font.num };
-    // 背景は透明（PNG保存時も透明。画面上はカードの白地が透ける）
-    layout.paper_bgcolor = layout.plot_bgcolor = 'rgba(0,0,0,0)';
-    // 軸の数値（空欄は自動）。対数軸の最小・最大は実数で指定（目盛間隔は対数軸では無視）
-    for (const [k, axName] of [['xr', 'xaxis'], ['yr', 'yaxis']]) {
-      const a = L[k] && L[k].axis, ax = layout[axName];
-      if (!a || !ax) continue;
-      const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
-      const log = ax.type === 'log';
-      const conv = v => v === null ? null : log ? (v > 0 ? Math.log10(v) : null) : v;
-      const mn = conv(num(a.min)), mx = conv(num(a.max));
-      if (mn !== null || mx !== null) {
-        const cur = ax.range;
-        if (mn !== null && mx !== null) ax.range = [mn, mx];
-        else if (cur) ax.range = [mn !== null ? mn : cur[0], mx !== null ? mx : cur[1]];
-        if (ax.range) ax.autorange = false;
-      }
-      const dt = num(a.dtick);
-      if (dt && dt > 0 && !log) { ax.tickmode = 'linear'; ax.tick0 = 0; ax.dtick = dt; }
-      const dg = num(a.digits);
-      if (dg !== null && dg >= 0) ax.tickformat = log ? `.${Math.round(dg)}~f` : `.${Math.round(dg)}f`;
-    }
-    return layout;
-  }
-
-  function renderLabelPanel(g) {
-    const el = $('lbl_' + g);
-    el.innerHTML = Object.entries(labels[g]).map(([k, it]) => `
-      <div class="ctrl" data-k="${k}">
-        ${'show' in it ? `<input type="checkbox" class="lshow" ${it.show ? 'checked' : ''} title="表示する">` : '<span style="width:13px;display:inline-block"></span>'}
-        <label style="min-width:150px">${esc(it.label)}</label>
-        ${'text' in it ? `<input type="text" class="ltext" value="${esc(it.text)}" style="flex:1;min-width:160px">` : ''}
-        ${'num' in it ? `<input type="number" class="lnum" value="${it.num}" min="6" max="40" step="1" style="width:60px"> px` : ''}
-        ${'axis' in it ? [['min', '最小'], ['max', '最大'], ['dtick', '間隔'], ['digits', '小数桁']].map(([f, t]) =>
-          `<span class="muted">${t}</span><input type="text" class="lax" data-f="${f}" value="${esc(it.axis[f])}" placeholder="自動" style="width:58px">`).join('') : ''}
-      </div>`).join('') + '<div class="ctrl"><button class="small lreset">初期値に戻す</button><span class="muted">設定はこのブラウザに保存されます。軸の数値は空欄で自動（単位はグラフの軸と同じ）</span></div>';
-    el.querySelectorAll('[data-k]').forEach(row => {
-      const it = labels[g][row.dataset.k];
-      const on = () => { saveLabels(); refreshPlots(); };
-      const cb = row.querySelector('.lshow'), tx = row.querySelector('.ltext'), nm = row.querySelector('.lnum');
-      if (cb) cb.onchange = () => { it.show = cb.checked; on(); };
-      if (tx) tx.oninput = () => { it.text = tx.value; on(); };
-      if (nm) nm.onchange = () => { const v = parseFloat(nm.value); if (Number.isFinite(v)) { it.num = v; on(); } };
-      row.querySelectorAll('.lax').forEach(inp => inp.onchange = () => { it.axis[inp.dataset.f] = inp.value.trim(); on(); });
-    });
-    el.querySelector('.lreset').onclick = () => {
-      labels[g] = JSON.parse(JSON.stringify(LABEL_DEFS[g]));
-      saveLabels(); renderLabelPanel(g); refreshPlots();
-    };
-  }
+  const LBL = HasakiUI.createLabels(LABEL_DEFS, 'hasaki-danmen-labels', () => refreshPlots());
+  const labels = LBL.labels;
+  const saveLabels = LBL.save;
+  const lblText = LBL.text;
+  const applyLabels = LBL.apply;
+  const renderLabelPanel = g => LBL.renderPanel(g, $('lbl_' + g));
   ['section', 'thick', 'diff'].forEach(g => {
     renderLabelPanel(g);
     $('lblBtn_' + g).onclick = () => { $('lbl_' + g).hidden = !$('lbl_' + g).hidden; };
@@ -299,7 +230,6 @@
     renderTipPlot();
   }
 
-  function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
   function fmtTime(f) { return f.prof.meta.DateTime ? esc(f.prof.meta.DateTime) : ''; }
 
@@ -636,26 +566,9 @@
 
   // ---------- 出力 ----------
 
-  function download(name, text) {
-    const blob = new Blob(['﻿' + text], { type: 'text/csv' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = name; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  }
-
-  // PNG保存（背景透明・2倍解像度）。ファイル名を確実に付けるため自前でダウンロード
-  async function savePng(id, name) {
-    // グラフ部分のみ（表記の設定欄などは含まない）。画面上のグラフと同じ大きさで保存
-    const el = $(id);
-    const dataUrl = await Plotly.toImage(el, { format: 'png', scale: 2, width: el.clientWidth, height: el.clientHeight });
-    const blob = await (await fetch(dataUrl)).blob();
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = safe(name) + '.png';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  }
-
-  function safe(s) { return String(s).replace(/[\\/:*?"<>|]/g, '_'); }
+  const download = HasakiUI.downloadCsv;
+  const safe = HasakiUI.safe;
+  const savePng = (id, name) => HasakiUI.savePng($(id), name);
 
   function baseName() {
     const f = allFiles()[0];
@@ -718,11 +631,7 @@
       labels, display,
       sets: state.sets.map(s => ({ name: s.name, color: s.color, dash: s.dash, visible: s.visible })),
     };
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = '刃先断面ビューア_設定.json';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    HasakiUI.downloadJson('刃先断面ビューア_設定.json', data);
   }
 
   async function importSettings(file) {
@@ -730,17 +639,7 @@
     try { data = JSON.parse(await file.text()); } catch (e) { return alert('設定ファイルを読み込めませんでした: ' + e.message); }
     if (!data || data.app !== 'hasaki-danmen') return alert('刃先断面ビューアの設定ファイルではありません');
     // 表記（既定値に重ねる。未知の項目は無視）
-    if (data.labels) for (const g in labels) {
-      labels[g] = JSON.parse(JSON.stringify(LABEL_DEFS[g]));
-      for (const k in labels[g]) {
-        const v = data.labels[g] && data.labels[g][k];
-        if (!v) continue;
-        const ax = labels[g][k].axis;
-        Object.assign(labels[g][k], v, { label: labels[g][k].label });
-        if (ax) labels[g][k].axis = Object.assign({}, ax, v.axis);
-      }
-    }
-    saveLabels();
+    if (data.labels) LBL.load(data.labels);
     ['section', 'thick', 'diff'].forEach(renderLabelPanel);
     // 表示設定
     const d = data.display || {};

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>刃の反りビューア</title>
+<!-- INLINE_STYLE -->
+<style>
+  #plotBend, #plotFaces { height: 440px; }
+  #plotThickL { height: 360px; }
+  #plotTDiff { height: 320px; }
+  #plotRaw { height: 340px; }
+  td.sub, th.sub { color: var(--muted); }
+  .set .info { font-size: 12px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div id="overlay">セットの枠の上でドロップしてください（枠の外は空いているセットへ）</div>
+<header>
+  <h1>刃の反りビューア</h1>
+  <span class="ver">最終更新: __BUILD_DATE__</span>
+  <span class="hint">刃の長さ方向に走査した右面・左面の測定ファイル（.txt）をドロップ → 傾きを除いて、刃全体の反り（中心線）・各面の形・厚みを比較</span>
+</header>
+<main>
+  <div>
+    <section class="card">
+      <h2>測定セット<span class="sp"></span><button class="small" id="addSet">＋ セット追加</button><button class="small" id="clearAll">全て削除</button></h2>
+      <div class="muted">各セットの枠に右面・左面の2ファイルをまとめてドロップ（ファイル名の _R / _L で自動振り分け）。「右面」「左面」の枠に直接ドロップ・クリックして個別に入れ替えも可。</div>
+      <div id="setList"></div>
+      <input type="file" id="fileInput" multiple accept=".txt,.csv,.dat" hidden>
+    </section>
+
+    <section class="card">
+      <h2>解析設定</h2>
+      <div class="ctrl"><label>解析区間 切っ先の端から</label>
+        <input type="number" id="rangeFrom" value="0.3" min="0" step="0.1" style="width:64px">〜<input type="number" id="rangeTo" value="" min="0" step="1" placeholder="全体" style="width:64px"> mm
+      </div>
+      <div class="muted">切っ先の端（触針が落ちる段差）を 0 として、刃元側へ測った距離で区間を指定します。終わりの空欄はデータの最後まで。端の直前は丸みで落ち込むため、既定では 0.3mm 除外しています。</div>
+      <div class="ctrl"><label><input type="checkbox" id="commonRange" checked> 全セット共通の区間で比較</label></div>
+      <div class="muted">セットごとに測定長が違っても、全セットにデータがある区間だけで傾きを除き、反り量を比べます。</div>
+      <div class="ctrl"><label>傾きの除き方</label>
+        <select id="lineMode">
+          <option value="ends" selected>両端を結ぶ直線（反り量 = 直線からの最大のずれ）</option>
+          <option value="ls">最小二乗直線（全体に一番合う直線）</option>
+        </select>
+      </div>
+      <div class="ctrl"><label>両端の平均幅</label><input type="number" id="endWin" value="1" min="0" step="0.5" style="width:60px"> mm
+        <span class="muted">（両端を結ぶ直線のとき、各端のこの幅を平均してノイズを抑える）</span></div>
+      <div class="ctrl"><label>平滑化（移動平均）</label><input type="number" id="smoothW" value="0" min="0" step="0.5" style="width:60px"> mm <span class="muted">0 でなし</span></div>
+      <div class="muted">測定の置き方による全体の傾きは、どちらの方法でも除かれます。中心線（B）は中心線自身の直線、各面（A）はそれぞれの面の直線を基準にします。厚み（C）は傾きを除かない実測値です。</div>
+      <div class="ctrl" style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px"><label>設定ファイル</label>
+        <button class="small" id="exportSettings" title="表記・解析設定・セット名/色/線種をファイルに保存">書き出し</button>
+        <button class="small" id="importSettings" title="書き出した設定ファイル（.json）を読み込む">読み込み</button>
+        <input type="file" id="settingsInput" accept=".json,application/json" hidden>
+      </div>
+      <div class="muted">「表記」などの設定はブラウザごとに保存されます。別のPCで同じ見た目にするには、書き出したファイルを読み込んでください（.json ファイルはドロップでも読み込めます）。</div>
+    </section>
+
+    <section class="card">
+      <h2>切っ先の端の位置の調整</h2>
+      <div class="muted">端の位置（測定Y）は自動検出値。数値入力・±ボタン・下の「生データ確認」グラフのクリックで調整できます。</div>
+      <div class="ctrl"><label>±ボタンの刻み</label>
+        <select id="nudgeStep"><option value="0.01">0.01 mm</option><option value="0.1" selected>0.1 mm</option><option value="1">1 mm</option></select>
+        <label>検出しきい角</label><input type="number" id="detAngle" value="40" min="5" max="85" step="1" style="width:60px">°
+        <button class="small" id="redetectAll">全て再検出</button>
+      </div>
+      <div id="fileList"></div>
+    </section>
+  </div>
+
+  <div>
+    <section class="card">
+      <h2>B. 刃全体の反り（中心線 = (右面+左面)/2）<span class="sp"></span><button class="small" id="lblBtn_bend" title="グラフ内の文字の表示/非表示・文言を変更">表記</button><button class="small" id="pngBend">PNG保存</button></h2>
+      <div id="lbl_bend" class="lblPanel"></div>
+      <div class="muted">右面と左面の真ん中の線から傾きを除いたもの。プラスは右面側（上）への反り。両面が同じ向きに曲がっている量＝刃そのものの曲がりです。</div>
+      <div id="plotBend" class="plot"><div class="empty">ファイルを読み込むとここにグラフが表示されます</div></div>
+    </section>
+
+    <section class="card">
+      <h2>反り・厚みの一覧<span class="sp"></span><button class="small" id="csvSummary">一覧CSV</button><button class="small" id="csvData">データCSV</button></h2>
+      <div id="summary" style="overflow-x:auto"></div>
+      <div class="muted">反り量 = 傾きを除いた直線からの最大のずれ（符号付き、プラスは上に凸）と、その位置（切っ先の端からの距離）。PV = 最大−最小。曲率半径 = 2次式で近似したときの半径（プラスは上に凸）。差は基準セット（一番上の、そろったセット）との差です。</div>
+      <div class="ctrl"><label>データCSVの出力ピッチ</label><input type="number" id="csvPitch" value="0.1" step="0.1" min="0.01" style="width:70px"> mm</div>
+    </section>
+
+    <section class="card">
+      <h2>A. 各面の形<span class="sp"></span>
+        <select id="faceSel"><option value="RL" selected>両面</option><option value="R">右面のみ</option><option value="L">左面のみ</option></select>
+        <button class="small" id="lblBtn_faces" title="グラフ内の文字の表示/非表示・文言を変更">表記</button><button class="small" id="pngFaces">PNG保存</button></h2>
+      <div id="lbl_faces" class="lblPanel"></div>
+      <div class="muted">右面・左面それぞれから、その面の直線（傾き）を除いたもの。上が正（左面も右面と同じ向き）。右面は濃い線、左面は薄い線です。</div>
+      <div id="plotFaces" class="plot"></div>
+    </section>
+
+    <section class="card">
+      <h2>C. 厚み（右面 − 左面）<span class="sp"></span><button class="small" id="lblBtn_thickL" title="グラフ内の文字の表示/非表示・文言を変更">表記</button><button class="small" id="pngThickL">PNG保存</button></h2>
+      <div id="lbl_thickL" class="lblPanel"></div>
+      <div class="muted">測定位置（刃先から内側へ一定距離の線）での厚みの、刃の長さ方向の変化。</div>
+      <div id="plotThickL" class="plot"></div>
+    </section>
+
+    <section class="card" id="tdiffCard" hidden>
+      <h2>厚みの変化（基準セットとの差）<span class="sp"></span><button class="small" id="lblBtn_tdiff" title="グラフ内の文字の表示/非表示・文言を変更">表記</button><button class="small" id="pngTDiff">PNG保存</button></h2>
+      <div id="lbl_tdiff" class="lblPanel"></div>
+      <div class="muted">差 = 各セットの厚み − 基準セットの厚み。マイナスは薄くなった量。</div>
+      <div id="plotTDiff" class="plot"></div>
+    </section>
+
+    <section class="card">
+      <h2>生データ確認（選択中ファイル）</h2>
+      <div class="muted" id="rawInfo">「切っ先の端の位置の調整」欄の「確認」を押すと表示。グラフ上をクリックするとその位置を切っ先の端に設定します。</div>
+      <div id="plotRaw" class="plot"></div>
+    </section>
+  </div>
+</main>
+<!-- INLINE_SCRIPTS -->
+</body>
+</html>
