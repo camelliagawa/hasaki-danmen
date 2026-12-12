@@ -123,8 +123,8 @@
     }, axisItems()),
     raw: Object.assign({
       title: { label: 'タイトル', show: false, text: '測定データ（両面）' },
-      x: { label: 'X軸の名前', show: true, text: 'Y / mm' },
-      y: { label: 'Y軸の名前', show: true, text: 'Z / mm' },
+      x: { label: 'X軸の名前', show: true, text: '刃渡り方向 / mm' },
+      y: { label: 'Y軸の名前', show: true, text: '厚さ方向 / mm' },
     }, axisItems()),
     tdiff: Object.assign({
       title: { label: 'タイトル', show: false, text: '厚みの変化' },

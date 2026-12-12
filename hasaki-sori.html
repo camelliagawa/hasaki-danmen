@@ -86,7 +86,7 @@
 <div id="overlay">セットの枠の上でドロップしてください（枠の外は空いているセットへ）</div>
 <header>
   <h1>刃の反りビューア</h1>
-  <span class="ver">最終更新: 2026-12-12 13:59</span>
+  <span class="ver">最終更新: 2026-12-12 14:13</span>
   <span class="hint">刃の長さ方向に走査した右面・左面の測定ファイル（.txt）をドロップ → 傾きを除いて、刃全体の反り（中心線）・各面の形・厚みを比較</span>
 </header>
 <main>
@@ -991,8 +991,8 @@
     }, axisItems()),
     raw: Object.assign({
       title: { label: 'タイトル', show: false, text: '測定データ（両面）' },
-      x: { label: 'X軸の名前', show: true, text: 'Y / mm' },
-      y: { label: 'Y軸の名前', show: true, text: 'Z / mm' },
+      x: { label: 'X軸の名前', show: true, text: '刃渡り方向 / mm' },
+      y: { label: 'Y軸の名前', show: true, text: '厚さ方向 / mm' },
     }, axisItems()),
     tdiff: Object.assign({
       title: { label: 'タイトル', show: false, text: '厚みの変化' },
