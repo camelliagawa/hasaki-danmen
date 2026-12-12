@@ -184,6 +184,7 @@
     compute();
     renderSets();
     renderFileList();
+    renderRawShift();
     refreshPlots();
   }
 
@@ -306,7 +307,10 @@
       for (const side of ['R', 'L']) {
         const p = s.faces && s.faces[side], f = s[side];
         if (!p || !p.x.length) continue;
-        const ys = Array.from(p.z, (z, i) => !ln ? z : z - (level ? ln.a + ln.b * p.x[i] : ln.a + ln.b * (s.an.u[0] + s.an.u[s.an.u.length - 1]) / 2));
+        const u = s.an && s.an.u, anchor = $('rawAnchor').value;
+        const ua = !u ? 0 : anchor === 'heel' ? u[0] : anchor === 'tip' ? u[u.length - 1] : (u[0] + u[u.length - 1]) / 2;
+        const dz = s.rawDz || 0;
+        const ys = Array.from(p.z, (z, i) => (!ln ? z : z - (level ? ln.a + ln.b * p.x[i] : ln.a + ln.b * ua)) + dz);
         items.push({ s, side, f, p, ys });
       }
     }
@@ -327,6 +331,31 @@
     lay.yaxis.zeroline = false;
     lay.yaxis.rangemode = 'tozero';
     draw(el, traces, 'raw', lay);
+  }
+
+  // 測定データのグラフのセットごとの上下移動 [mm]
+  function renderRawShift() {
+    const el = $('rawShift');
+    const ss = state.sets.filter(s => s.R || s.L);
+    if (!ss.length) { el.innerHTML = ''; return; }
+    el.innerHTML = '<div class="ctrl"><label>上下移動</label>' + ss.map(s => `
+      <span class="swatch" style="background:${s.color}"></span><span>${esc(s.name)}</span>
+      <button class="small" data-id="${s.id}" data-d="-1">−</button>
+      <input type="number" data-id="${s.id}" step="0.01" value="${(s.rawDz || 0).toFixed(3)}" style="width:80px">
+      <button class="small" data-id="${s.id}" data-d="1">＋</button><span class="muted">mm</span>`).join('') +
+      '<label class="muted">刻み</label><select id="rawShiftStep"><option value="0.001">0.001</option><option value="0.01" selected>0.01</option><option value="0.1">0.1</option></select><span class="muted">mm</span><button class="small" id="rawShiftReset">0に戻す</button></div>';
+    const step = () => parseFloat($('rawShiftStep').value);
+    const sync = () => el.querySelectorAll('input[data-id]').forEach(inp => { const s = state.sets.find(v => v.id === +inp.dataset.id); inp.value = (s.rawDz || 0).toFixed(3); });
+    el.querySelectorAll('input[data-id]').forEach(inp => inp.onchange = () => {
+      const s = state.sets.find(v => v.id === +inp.dataset.id), v = parseFloat(inp.value);
+      if (s && Number.isFinite(v)) { s.rawDz = v; renderRawBoth(); }
+    });
+    el.querySelectorAll('button[data-d]').forEach(b => b.onclick = () => {
+      const s = state.sets.find(v => v.id === +b.dataset.id);
+      s.rawDz = Math.round(((s.rawDz || 0) + step() * +b.dataset.d) * 1e6) / 1e6;
+      sync(); renderRawBoth();
+    });
+    $('rawShiftReset').onclick = () => { ss.forEach(s => { s.rawDz = 0; }); sync(); renderRawBoth(); };
   }
 
   // ---------- 一覧（行 = 指標、列 = セット）----------
@@ -476,9 +505,9 @@
           if (r) place(s, 'L', r);
         } else if (b.dataset.act === 'up' && i > 0) {
           const o = state.sets[i - 1];
-          for (const k of ['R', 'L']) [o[k], s[k]] = [s[k], o[k]];
+          for (const k of ['R', 'L', 'rawDz']) [o[k], s[k]] = [s[k], o[k]];
         } else if (b.dataset.act === 'clear') {
-          s.R = s.L = null;
+          s.R = s.L = null; s.rawDz = 0;
         } else if (b.dataset.act === 'del') {
           if ((s.R || s.L) && !confirm(`「${s.name}」を削除しますか？`)) return;
           state.sets.splice(i, 1);
@@ -608,7 +637,7 @@
 
   // ---------- 設定ファイルの書き出し・読み込み ----------
 
-  const DISPLAY_IDS = ['rangeFrom', 'rangeTo', 'commonRange', 'lineMode', 'endWin', 'smoothW', 'detAngle', 'nudgeStep', 'faceSel', 'rawAxis', 'rawLevel', 'csvPitch'];
+  const DISPLAY_IDS = ['rangeFrom', 'rangeTo', 'commonRange', 'lineMode', 'endWin', 'smoothW', 'detAngle', 'nudgeStep', 'faceSel', 'rawAxis', 'rawLevel', 'rawAnchor', 'csvPitch'];
 
   function exportSettings() {
     const display = { rawOverlay: state.overlay };
@@ -689,6 +718,7 @@
   $('faceSel').onchange = renderFaces;
   $('rawAxis').onchange = renderRawBoth;
   $('rawLevel').onchange = renderRawBoth;
+  $('rawAnchor').onchange = renderRawBoth;
   function setOverlay(v) { state.overlay = !!v; $('rawOverlay').classList.toggle('on', state.overlay); renderRawBoth(); }
   $('rawOverlay').onclick = () => setOverlay(!state.overlay);
 
