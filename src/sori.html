@@ -9,6 +9,7 @@
   #plotBend, #plotFaces { height: 440px; }
   #plotThickL { height: 360px; }
   #plotTDiff { height: 320px; }
+  #plotRawBoth { height: 400px; }
   #plotRaw { height: 340px; }
   td.sub, th.sub { color: var(--muted); }
   .set .info { font-size: 12px; margin-top: 4px; }
@@ -104,6 +105,15 @@
       <div id="lbl_tdiff" class="lblPanel"></div>
       <div class="muted">差 = 各セットの厚み − 基準セットの厚み。マイナスは薄くなった量。</div>
       <div id="plotTDiff" class="plot"></div>
+    </section>
+
+    <section class="card">
+      <h2>測定データ（両面の高さ）<span class="sp"></span>
+        <label class="muted">横軸</label><select id="rawAxis"><option value="y" selected>測定Y</option><option value="u">切っ先の端から</option></select>
+        <button class="small" id="lblBtn_raw" title="グラフ内の文字の表示/非表示・文言を変更">表記</button><button class="small" id="pngRawBoth">PNG保存</button></h2>
+      <div id="lbl_raw" class="lblPanel"></div>
+      <div class="muted">右面・左面の測定値そのまま（傾きを除かない）。左面は上が正になるよう Z を反転しています。切っ先の端（段差）より先のデータは自動で除いています。右面は濃い線、左面は薄い線です。</div>
+      <div id="plotRawBoth" class="plot"></div>
     </section>
 
     <section class="card">

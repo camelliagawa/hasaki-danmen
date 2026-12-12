@@ -6,6 +6,7 @@
   const esc = UI.esc;
   const COLORS = ['#2563eb', '#dc2626', '#16a34a', '#9333ea', '#ea580c', '#0891b2', '#ca8a04', '#db2777', '#4b5563', '#65a30d'];
   const SIDE_JP = { R: '右面', L: '左面' };
+  const DEFAULT_SETS = ['反りあり', '反りなし'];   // 既定のセット名（1つ目は破線）
   const DASHES = [['solid', '実線'], ['dash', '破線'], ['dot', '点線'], ['dashdot', '一点鎖線']];
 
   const state = {
@@ -19,12 +20,12 @@
     const used = new Set(state.sets.map(s => s.color));
     const color = COLORS.find(c => !used.has(c)) || COLORS[state.sets.length % COLORS.length];
     const set = { id: state.nextId++, name: name || `セット${state.sets.length + 1}`, color, visible: true, R: null, L: null,
-      dash: name === '研磨前' ? 'dash' : 'solid' };
+      dash: name === DEFAULT_SETS[0] ? 'dash' : 'solid' };
     state.sets.push(set);
     return set;
   }
-  addSet('研磨前');
-  addSet('研磨後');
+  addSet(DEFAULT_SETS[0]);
+  addSet(DEFAULT_SETS[1]);
 
   const allFiles = () => state.sets.flatMap(s => [s.R, s.L].filter(Boolean));
   const findFile = id => allFiles().find(f => f.id === id);
@@ -119,6 +120,11 @@
       x: { label: 'X軸の名前', show: true, text: 'Distance from tip end / mm' },
       y: { label: 'Y軸の名前', show: true, text: 'Blade thickness / mm' },
     }, axisItems()),
+    raw: Object.assign({
+      title: { label: 'タイトル', show: false, text: '測定データ（両面）' },
+      x: { label: 'X軸の名前', show: true, text: 'Y / mm' },
+      y: { label: 'Y軸の名前', show: true, text: 'Z / mm' },
+    }, axisItems()),
     tdiff: Object.assign({
       title: { label: 'タイトル', show: false, text: '厚みの変化' },
       x: { label: 'X軸の名前', show: true, text: 'Distance from tip end / mm' },
@@ -186,6 +192,7 @@
     renderFaces();
     renderThick();
     renderSummary();
+    renderRawBoth();
     renderRaw();
   }
 
@@ -280,6 +287,27 @@
         hovertemplate: `${esc(s.name)} − ${esc(base.name)}<br>%{x:.1f} mm: %{y:.1f} µm<extra></extra>` };
     });
     draw($('plotTDiff'), traces, 'tdiff', baseLayout());
+  }
+
+  // 両面の測定データ（高さ。左面は Z 反転後）。切っ先の端（段差）より先は除外
+  function renderRawBoth() {
+    const el = $('plotRawBoth');
+    const byY = $('rawAxis').value === 'y';
+    const traces = [];
+    for (const s of state.sets.filter(v => v.visible)) {
+      for (const side of ['R', 'L']) {
+        const p = s.faces && s.faces[side], f = s[side];
+        if (!p || !p.x.length) continue;
+        const xs = Array.from(p.x, u => byY ? (f.reverseX ? s.end - u : s.end + u) : u);
+        traces.push({ type: 'scatter', mode: 'lines', x: xs, y: Array.from(p.z), name: `${s.name} ${SIDE_JP[side]}`,
+          line: lineOf(s, side === 'L' ? { color: lighten(s.color, 0.45) } : {}),
+          hovertemplate: `${esc(s.name)} ${SIDE_JP[side]}<br>%{x:.1f} mm: %{y:.4f} mm<extra></extra>` });
+      }
+    }
+    if (!traces.length) return emptyPlot(el, 'ファイルを読み込むとここにグラフが表示されます');
+    const lay = baseLayout();
+    lay.yaxis.zeroline = false;
+    draw(el, traces, 'raw', lay);
   }
 
   // ---------- 一覧（行 = 指標、列 = セット）----------
@@ -513,6 +541,7 @@
   $('pngBend').onclick = () => UI.savePng($('plotBend'), baseName() + '_反り');
   $('pngFaces').onclick = () => UI.savePng($('plotFaces'), baseName() + '_各面');
   $('pngThickL').onclick = () => UI.savePng($('plotThickL'), baseName() + '_厚み');
+  $('pngRawBoth').onclick = () => UI.savePng($('plotRawBoth'), baseName() + '_測定データ');
   $('pngTDiff').onclick = () => UI.savePng($('plotTDiff'), baseName() + '_厚み差');
 
   const csvCell = v => /[",\r\n]/.test(v) ? `"${String(v).replace(/"/g, '""')}"` : v;
@@ -560,7 +589,7 @@
 
   // ---------- 設定ファイルの書き出し・読み込み ----------
 
-  const DISPLAY_IDS = ['rangeFrom', 'rangeTo', 'commonRange', 'lineMode', 'endWin', 'smoothW', 'detAngle', 'nudgeStep', 'faceSel', 'csvPitch'];
+  const DISPLAY_IDS = ['rangeFrom', 'rangeTo', 'commonRange', 'lineMode', 'endWin', 'smoothW', 'detAngle', 'nudgeStep', 'faceSel', 'rawAxis', 'csvPitch'];
 
   function exportSettings() {
     const display = {};
@@ -633,11 +662,12 @@
   $('addSet').onclick = () => { addSet(); refreshAll(); };
   $('clearAll').onclick = () => {
     if (!confirm('読み込んだファイルを全て削除し、セットを初期状態に戻しますか？')) return;
-    state.sets = []; addSet('研磨前'); addSet('研磨後'); state.selectedId = null; refreshAll();
+    state.sets = []; DEFAULT_SETS.forEach(n => addSet(n)); state.selectedId = null; refreshAll();
   };
   $('redetectAll').onclick = () => { allFiles().forEach(detect); refreshAll(); };
   ['rangeFrom', 'rangeTo', 'commonRange', 'lineMode', 'endWin', 'smoothW'].forEach(id => $(id).onchange = refreshAll);
   $('faceSel').onchange = renderFaces;
+  $('rawAxis').onchange = renderRawBoth;
 
   refreshAll();
 })();
