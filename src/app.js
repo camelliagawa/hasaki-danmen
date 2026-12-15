@@ -577,7 +577,29 @@
     }
     // 縦横比固定（scaleanchor）時は Plotly.react だと手入力の軸範囲が反映されないため毎回描き直す
     Plotly.newPlot(el, traces, layout, plotCfg);
+    fitSectionHeight(el, layout);
   }
+
+  // 縦横比を固定しているとき、グラフが横幅いっぱいになるよう高さを合わせる
+  //   （高さ固定だとデータの厚みが大きいときに横が縮んで細く見えるため）
+  const SECTION_H = { min: 300, max: 1000, def: 520 };
+  function fitSectionHeight(el, layout) {
+    const fl = el._fullLayout;
+    const xr = layout.xaxis.range, yr = layout.yaxis.range;
+    if (!(state.scale > 0) || !fl || !fl._size || !xr || !yr) {
+      if (el.style.height) { el.style.height = ''; Plotly.Plots.resize(el); }
+      return;
+    }
+    const sz = fl._size;
+    const plotW = fl.width - sz.l - sz.r, plotH = fl.height - sz.t - sz.b;
+    const need = plotW * Math.abs(yr[1] - yr[0]) * state.scale / Math.abs(xr[1] - xr[0]);
+    const h = Math.round(Math.min(SECTION_H.max, Math.max(SECTION_H.min, fl.height - plotH + need)));
+    if (Math.abs(h - fl.height) < 4) return;
+    el.style.height = h + 'px';
+    Plotly.relayout(el, { height: h });
+  }
+  let resizeTimer = null;
+  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => renderSection(sections()), 200); });
 
   // 厚み曲線用のサンプル距離（対数 or 等間隔）
   function sampleD(maxD, log) {
