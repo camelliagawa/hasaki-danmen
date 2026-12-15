@@ -18,7 +18,7 @@
   function addSet(name) {
     const used = new Set(state.sets.map(s => s.color));
     const color = COLORS.find(c => !used.has(c)) || COLORS[state.sets.length % COLORS.length];
-    const set = { id: state.nextId++, name: name || `セット${state.sets.length + 1}`, color, visible: true, R: null, L: null, dz: 0, rot: 0,
+    const set = { id: state.nextId++, name: name || `セット${state.sets.length + 1}`, color, visible: true, R: null, L: null, dz: 0, rot: 0, thkD: 0, thkT: '',   // thkT: 実測の厚み [mm]（空欄で使わない）
       dash: name === '研磨前' ? 'dash' : 'solid' };   // 線の種類（両面共通）
     state.sets.push(set);
     return set;
@@ -42,7 +42,9 @@
     const file = {
       id: state.nextId++, name: f.name, prof, key: g.key, side: g.side,
       reverseX: false, time: Number.isFinite(t) ? t : null,
+      zRaw: prof.z, zUm: C.guessZScale(prof) !== 1,   // zUm: Z が µm で保存されたファイル（去年までの書き出し）
     };
+    applyZUnit(file);
     Object.assign(file, C.guessZ(g.side, prof.meta));
     detect(file);
     return file;
@@ -87,6 +89,11 @@
       for (const f of files) placeAnywhere(f);
     }
     refreshAll();
+  }
+
+  // Z の単位（µm なら mm に換算）を prof.z に反映
+  function applyZUnit(file) {
+    file.prof.z = file.zUm ? file.zRaw.map(v => v / 1000) : file.zRaw;
   }
 
   function placeAnywhere(f) {
@@ -163,8 +170,21 @@
 
   const lblText = (g, k) => { const it = labels[g][k]; return it.show === false ? '' : it.text; };
 
-  // 表記設定をレイアウトに反映
-  function applyLabels(g, layout) {
+  // 目盛間隔の指定で目盛がこれより多くなる場合は指定を使わず自動にする
+  //   （単位違いのデータなどで軸の幅が大きいと目盛・補助線が数千本になり、描画で固まるため）
+  const MAX_TICKS = 100;
+
+  // 軸の表示幅: 範囲指定があればそれ、なければデータの最小〜最大
+  function axisSpan(ax, traces, key) {
+    if (ax.range && ax.autorange === false || ax.range && !traces) return Math.abs(ax.range[1] - ax.range[0]);
+    let mn = Infinity, mx = -Infinity;
+    for (const t of traces || []) for (const v of t[key] || []) { if (v < mn) mn = v; if (v > mx) mx = v; }
+    if (ax.range) { mn = Math.min(mn, ax.range[0], ax.range[1]); mx = Math.max(mx, ax.range[0], ax.range[1]); }
+    return mx > mn ? mx - mn : 0;
+  }
+
+  // 表記設定をレイアウトに反映（traces: 目盛数の確認に使うデータ）
+  function applyLabels(g, layout, traces) {
     const L = labels[g];
     const t = lblText(g, 'title');
     layout.title = t ? { text: t, x: 0.5, xanchor: 'center' } : undefined;
@@ -193,7 +213,7 @@
         if (ax.range) ax.autorange = false;
       }
       const dt = num(a.dtick);
-      if (dt && dt > 0 && !log) { ax.tickmode = 'linear'; ax.tick0 = 0; ax.dtick = dt; }
+      if (dt && dt > 0 && !log && axisSpan(ax, traces, k === 'xr' ? 'x' : 'y') / dt <= MAX_TICKS) { ax.tickmode = 'linear'; ax.tick0 = 0; ax.dtick = dt; }
       const dg = num(a.digits);
       if (dg !== null && dg >= 0) ax.tickformat = log ? `.${Math.round(dg)}~f` : `.${Math.round(dg)}f`;
     }
@@ -240,6 +260,9 @@
       const R = pair ? pair.R : s.R && C.alignSide(s.R.prof, s.R.tipX, s.R.invertZ, s.R.reverseX);
       const L = pair ? pair.L : s.L && C.alignSide(s.L.prof, s.L.tipX, s.L.invertZ, s.L.reverseX);
       s.sec0 = C.buildSection(R, L, level);
+      // 実測の厚みに合わせる（上下面の間隔が分からないファイル用）
+      const thkT = parseFloat(s.thkT);
+      if (Number.isFinite(thkT)) s.sec0 = C.setThickness(s.sec0, s.thkD || 0, thkT);
       // 傾き補正（原点まわりの回転）→ Z方向の平行移動（セットごと）
       const a = s.rot * Math.PI / 180;
       const rot = p => p && a ? C.rotate(p, a) : p;
@@ -307,10 +330,22 @@
 
   // 先端の上下間隔が不自然（負 or 5mm超）なら警告
   function gapWarn(s) {
-    if ($('alignMode').value !== 'abs' || !s.sec0 || !s.sec0.R || !s.sec0.L) return '';
+    if (!s.sec0 || !s.sec0.R || !s.sec0.L || Number.isFinite(parseFloat(s.thkT))) return '';
+    // 去年までの形式（Z が µm・情報欄なし）は上下面の間隔が分からない
+    if (s.R.zUm || s.L.zUm) return `<div class="warn" style="color:var(--warn);font-size:12px">去年までの形式のファイルは上下面の間隔（先端の厚み）が分かりません。下の「厚み合わせ」に実測の厚みを入れてください。</div>`;
+    if ($('alignMode').value !== 'abs') return '';
     const t = C.thicknessAt(s.sec0, 0);
     if (!Number.isFinite(t) || (t > -0.005 && t < 5)) return '';
     return `<div class="warn" style="color:var(--warn);font-size:12px">先端の厚みが ${t.toFixed(3)} mm と不自然です。「刃先位置の調整」欄の Z反転・Z補正 を確認してください。</div>`;
+  }
+
+  // 実測の厚みに合わせる欄（右面・左面がそろったセットのみ）
+  function thkRow(s) {
+    if (!s.R || !s.L) return '';
+    return `<div class="ctrl" style="margin:6px 0 0" title="上下面の間隔の情報がないファイル（去年までの形式など）で、ノギス等で測った厚みに合わせます。空欄なら使いません">
+      <label>厚み合わせ</label><span class="muted">刃先から</span>
+      <input type="number" class="thkD" step="0.1" min="0" value="${s.thkD || 0}" style="width:64px"><span class="muted">mm で厚み</span>
+      <input type="number" class="thkT" step="0.001" min="0" value="${esc(s.thkT)}" placeholder="使わない" style="width:80px"><span class="muted">mm</span></div>`;
   }
 
   function zRow(s) {
@@ -354,6 +389,7 @@
           ${state.sets.length > DEFAULT_SETS.length ? '<button class="small" data-act="del" title="このセットの枠ごと削除">セット削除</button>' : ''}
         </div>
         <div class="slots">${slot('R')}${slot('L')}</div>${warn}${gapWarn(s)}
+        ${thkRow(s)}
         ${zRow(s)}
       </div>`;
     }).join('');
@@ -374,9 +410,9 @@
         } else if (b.dataset.act === 'up' && i > 0) {
           // 中身だけ入れ替え（名前・色・表示は枠に残す）
           const o = state.sets[i - 1];
-          for (const k of ['R', 'L', 'dz', 'rot']) [o[k], s[k]] = [s[k], o[k]];
+          for (const k of ['R', 'L', 'dz', 'rot', 'thkD', 'thkT']) [o[k], s[k]] = [s[k], o[k]];
         } else if (b.dataset.act === 'clear') {
-          s.R = s.L = null; s.dz = 0; s.rot = 0;
+          s.R = s.L = null; s.dz = 0; s.rot = 0; s.thkD = 0; s.thkT = '';
           if (!findFile(state.selectedId)) state.selectedId = allFiles()[0] ? allFiles()[0].id : null;
         } else if (b.dataset.act === 'del') {
           if ((s.R || s.L) && !confirm(`「${s.name}」を削除しますか？`)) return;
@@ -385,6 +421,9 @@
         }
         refreshAll();
       });
+      const thkD = div.querySelector('.thkD'), thkT = div.querySelector('.thkT');
+      if (thkD) thkD.onchange = e => { const v = parseFloat(e.target.value); s.thkD = Number.isFinite(v) && v >= 0 ? v : 0; refreshAll(); };
+      if (thkT) thkT.onchange = e => { const v = parseFloat(e.target.value); s.thkT = Number.isFinite(v) ? String(v) : ''; refreshAll(); };
       const dzIn = div.querySelector('.dz');
       const rotIn = div.querySelector('.rot');
       if (rotIn) rotIn.onchange = e => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) { s.rot = v; refreshAll(); } };
@@ -425,12 +464,14 @@
           <button class="small" data-act="plus">＋</button> <span class="muted">mm</span>
           <button class="small" data-act="auto">自動</button>
           <label class="muted"><input type="checkbox" class="inv" ${f.invertZ ? 'checked' : ''}>Z反転</label>
+          <label class="muted" title="Z が µm で保存されたファイル（去年までの X/Z 2列のみの書き出しなど）の場合にチェック。mm に換算します"><input type="checkbox" class="zum" ${f.zUm ? 'checked' : ''}>Z µm</label>
           <label class="muted" title="刃先側から峰側へ測定したデータの場合にチェック"><input type="checkbox" class="rev" ${f.reverseX ? 'checked' : ''}>刃先→峰</label>
           <label class="muted" title="上下面の間隔（厚み）を正しくするためのZ補正。逆向き触針で座標系が反転されずに保存されたファイルは自動で ${C.REVERSE_Z_OFFSET} mm">Z補正</label>
           <input type="number" class="zoff" step="0.001" value="${(f.zOffset || 0).toFixed(3)}" style="width:80px"><span class="muted">mm</span>
         </div>
         <div class="muted">${f.tipX === f.autoTipX ? '自動検出値' : `手動調整（自動: ${f.autoTipX.toFixed(4)}, 差 ${((f.tipX - f.autoTipX) * 1000).toFixed(1)} µm）`}
           ／ ${f.prof.x.length.toLocaleString()} 点, X ${f.prof.x[0].toFixed(3)}〜${f.prof.x[f.prof.x.length - 1].toFixed(3)} mm</div>
+        ${f.zUm ? '<div class="muted">Z を µm として mm に換算しています（去年までの形式）。違う場合は「Z µm」を外してください。</div>' : ''}
         ${f.found ? '' : '<div class="warn">刃先の急変点が見つからず、データ終端を刃先にしています。手動で調整してください。</div>'}
       </div>`).join('');
 
@@ -440,6 +481,7 @@
       q('.inv').onchange = e => { f.invertZ = e.target.checked; refreshAll(); };
       q('.zoff').onchange = e => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) { f.zOffset = v; refreshAll(); } };
       q('.rev').onchange = e => { f.reverseX = e.target.checked; detect(f); refreshAll(); };
+      q('.zum').onchange = e => { f.zUm = e.target.checked; applyZUnit(f); detect(f); refreshAll(); };
       q('.tip').onchange = e => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) setTip(f, v); };
       div.querySelectorAll('button[data-act]').forEach(b => b.onclick = () => {
         const step = parseFloat($('nudgeStep').value);
@@ -527,14 +569,37 @@
       layout.yaxis.constrain = 'domain';
       layout.xaxis.constrain = 'domain';
     }
-    applyLabels('section', layout);
+    const traces = sectionTraces(ss);
+    applyLabels('section', layout, traces);
     const note = lblText('section', 'note');
     if (state.scale !== 1 && state.scale > 0 && note) {
       layout.annotations = [{ text: esc(note.replace(/\{倍率\}/g, state.scale)), xref: 'paper', yref: 'paper', x: 1, y: 0, xanchor: 'right', yanchor: 'bottom', showarrow: false, font: { color: '#b45309' } }];
     }
     // 縦横比固定（scaleanchor）時は Plotly.react だと手入力の軸範囲が反映されないため毎回描き直す
-    Plotly.newPlot(el, sectionTraces(ss), layout, plotCfg);
+    Plotly.newPlot(el, traces, layout, plotCfg);
+    fitSectionHeight(el, layout);
   }
+
+  // 縦横比を固定しているとき、グラフが横幅いっぱいになるよう高さを合わせる
+  //   （高さ固定だとデータの厚みが大きいときに横が縮んで細く見えるため）
+  const SECTION_H = { min: 300, max: 1000, def: 520 };
+  function fitSectionHeight(el, layout) {
+    const fl = el._fullLayout;
+    const xr = layout.xaxis.range, yr = layout.yaxis.range;
+    if (!(state.scale > 0) || !fl || !fl._size || !xr || !yr) {
+      if (el.style.height) { el.style.height = ''; Plotly.Plots.resize(el); }
+      return;
+    }
+    const sz = fl._size;
+    const plotW = fl.width - sz.l - sz.r, plotH = fl.height - sz.t - sz.b;
+    const need = plotW * Math.abs(yr[1] - yr[0]) * state.scale / Math.abs(xr[1] - xr[0]);
+    const h = Math.round(Math.min(SECTION_H.max, Math.max(SECTION_H.min, fl.height - plotH + need)));
+    if (Math.abs(h - fl.height) < 4) return;
+    el.style.height = h + 'px';
+    Plotly.relayout(el, { height: h });
+  }
+  let resizeTimer = null;
+  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => renderSection(sections()), 200); });
 
   // 厚み曲線用のサンプル距離（対数 or 等間隔）
   function sampleD(maxD, log) {
@@ -584,7 +649,7 @@
     });
     Plotly.react($('plotThick'), traces, applyLabels('thick', Object.assign({}, common, {
       xaxis: Object.assign({}, xaxis), yaxis: { type: log ? 'log' : 'linear', exponentformat: 'none' },
-    })), plotCfg);
+    }), traces), plotCfg);
 
     // 基準セットとの差
     const others = pairs.slice(1);
@@ -601,7 +666,7 @@
     });
     Plotly.react($('plotDiff'), dtraces, applyLabels('diff', Object.assign({}, common, {
       xaxis: Object.assign({}, xaxis), yaxis: { zeroline: true, zerolinecolor: '#666', exponentformat: 'none' },
-    })), plotCfg);
+    }), dtraces), plotCfg);
   }
 
   function renderTipPlot() {
