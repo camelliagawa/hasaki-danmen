@@ -77,7 +77,7 @@
 <div id="overlay">セットの枠の上でドロップしてください（枠の外は空いているセットへ）</div>
 <header>
   <h1>刃先断面ビューア</h1>
-  <span class="ver">最終更新: 2026-12-12 14:36</span>
+  <span class="ver">最終更新: 2026-12-15 16:33</span>
   <span class="hint">研磨前・研磨後などのセットごとに右面・左面の測定ファイル（.txt）をドロップ → 刃先を原点に合わせて断面を重ねて比較</span>
 </header>
 <main>
@@ -226,6 +226,18 @@
     // X が減少方向に並んでいる場合は昇順に並べ替える
     if (x[0] > x[x.length - 1]) { x = x.reverse(); z = z.reverse(); }
     return { x, z, meta };
+  }
+
+  // Z の単位を推定: 1（mm）または 0.001（µm → mm に換算）
+  //   去年までの書き出し（情報欄のない X/Z の2列だけのファイル）は Z が µm で保存されている。
+  //   刃の断面で Z の変化幅が X の測定長の 20 倍を超えることはないので、それを超えれば µm とみなす
+  function guessZScale(prof) {
+    if (!prof || Object.keys(prof.meta || {}).length) return 1;
+    const { x, z } = prof;
+    let zmin = Infinity, zmax = -Infinity;
+    for (let i = 0; i < z.length; i++) { if (z[i] < zmin) zmin = z[i]; if (z[i] > zmax) zmax = z[i]; }
+    const xspan = Math.abs(x[x.length - 1] - x[0]);
+    return xspan > 0 && zmax - zmin > 20 * xspan ? 0.001 : 1;
   }
 
   // ファイル名から 右/左 と 包丁名（ペアのキー）を推定
@@ -533,7 +545,7 @@
   }
 
   root.HasakiCore = {
-    decodeText, parseProfile, guessSideAndKey, guessInvertZ, guessZ, REVERSE_Z_OFFSET, detectTip,
+    decodeText, parseProfile, guessZScale, guessSideAndKey, guessInvertZ, guessZ, REVERSE_Z_OFFSET, detectTip,
     alignSide, alignPair, buildSection, shiftZ, matchZ, matchZTilt, rotate, thicknessAt, includedAngle, interp, decimate, fitSlope,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
@@ -584,7 +596,9 @@
     const file = {
       id: state.nextId++, name: f.name, prof, key: g.key, side: g.side,
       reverseX: false, time: Number.isFinite(t) ? t : null,
+      zRaw: prof.z, zUm: C.guessZScale(prof) !== 1,   // zUm: Z が µm で保存されたファイル（去年までの書き出し）
     };
+    applyZUnit(file);
     Object.assign(file, C.guessZ(g.side, prof.meta));
     detect(file);
     return file;
@@ -629,6 +643,11 @@
       for (const f of files) placeAnywhere(f);
     }
     refreshAll();
+  }
+
+  // Z の単位（µm なら mm に換算）を prof.z に反映
+  function applyZUnit(file) {
+    file.prof.z = file.zUm ? file.zRaw.map(v => v / 1000) : file.zRaw;
   }
 
   function placeAnywhere(f) {
@@ -705,8 +724,21 @@
 
   const lblText = (g, k) => { const it = labels[g][k]; return it.show === false ? '' : it.text; };
 
-  // 表記設定をレイアウトに反映
-  function applyLabels(g, layout) {
+  // 目盛間隔の指定で目盛がこれより多くなる場合は指定を使わず自動にする
+  //   （単位違いのデータなどで軸の幅が大きいと目盛・補助線が数千本になり、描画で固まるため）
+  const MAX_TICKS = 100;
+
+  // 軸の表示幅: 範囲指定があればそれ、なければデータの最小〜最大
+  function axisSpan(ax, traces, key) {
+    if (ax.range && ax.autorange === false || ax.range && !traces) return Math.abs(ax.range[1] - ax.range[0]);
+    let mn = Infinity, mx = -Infinity;
+    for (const t of traces || []) for (const v of t[key] || []) { if (v < mn) mn = v; if (v > mx) mx = v; }
+    if (ax.range) { mn = Math.min(mn, ax.range[0], ax.range[1]); mx = Math.max(mx, ax.range[0], ax.range[1]); }
+    return mx > mn ? mx - mn : 0;
+  }
+
+  // 表記設定をレイアウトに反映（traces: 目盛数の確認に使うデータ）
+  function applyLabels(g, layout, traces) {
     const L = labels[g];
     const t = lblText(g, 'title');
     layout.title = t ? { text: t, x: 0.5, xanchor: 'center' } : undefined;
@@ -735,7 +767,7 @@
         if (ax.range) ax.autorange = false;
       }
       const dt = num(a.dtick);
-      if (dt && dt > 0 && !log) { ax.tickmode = 'linear'; ax.tick0 = 0; ax.dtick = dt; }
+      if (dt && dt > 0 && !log && axisSpan(ax, traces, k === 'xr' ? 'x' : 'y') / dt <= MAX_TICKS) { ax.tickmode = 'linear'; ax.tick0 = 0; ax.dtick = dt; }
       const dg = num(a.digits);
       if (dg !== null && dg >= 0) ax.tickformat = log ? `.${Math.round(dg)}~f` : `.${Math.round(dg)}f`;
     }
@@ -967,12 +999,14 @@
           <button class="small" data-act="plus">＋</button> <span class="muted">mm</span>
           <button class="small" data-act="auto">自動</button>
           <label class="muted"><input type="checkbox" class="inv" ${f.invertZ ? 'checked' : ''}>Z反転</label>
+          <label class="muted" title="Z が µm で保存されたファイル（去年までの X/Z 2列のみの書き出しなど）の場合にチェック。mm に換算します"><input type="checkbox" class="zum" ${f.zUm ? 'checked' : ''}>Z µm</label>
           <label class="muted" title="刃先側から峰側へ測定したデータの場合にチェック"><input type="checkbox" class="rev" ${f.reverseX ? 'checked' : ''}>刃先→峰</label>
           <label class="muted" title="上下面の間隔（厚み）を正しくするためのZ補正。逆向き触針で座標系が反転されずに保存されたファイルは自動で ${C.REVERSE_Z_OFFSET} mm">Z補正</label>
           <input type="number" class="zoff" step="0.001" value="${(f.zOffset || 0).toFixed(3)}" style="width:80px"><span class="muted">mm</span>
         </div>
         <div class="muted">${f.tipX === f.autoTipX ? '自動検出値' : `手動調整（自動: ${f.autoTipX.toFixed(4)}, 差 ${((f.tipX - f.autoTipX) * 1000).toFixed(1)} µm）`}
           ／ ${f.prof.x.length.toLocaleString()} 点, X ${f.prof.x[0].toFixed(3)}〜${f.prof.x[f.prof.x.length - 1].toFixed(3)} mm</div>
+        ${f.zUm ? '<div class="muted">Z を µm として mm に換算しています（去年までの形式）。違う場合は「Z µm」を外してください。</div>' : ''}
         ${f.found ? '' : '<div class="warn">刃先の急変点が見つからず、データ終端を刃先にしています。手動で調整してください。</div>'}
       </div>`).join('');
 
@@ -982,6 +1016,7 @@
       q('.inv').onchange = e => { f.invertZ = e.target.checked; refreshAll(); };
       q('.zoff').onchange = e => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) { f.zOffset = v; refreshAll(); } };
       q('.rev').onchange = e => { f.reverseX = e.target.checked; detect(f); refreshAll(); };
+      q('.zum').onchange = e => { f.zUm = e.target.checked; applyZUnit(f); detect(f); refreshAll(); };
       q('.tip').onchange = e => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) setTip(f, v); };
       div.querySelectorAll('button[data-act]').forEach(b => b.onclick = () => {
         const step = parseFloat($('nudgeStep').value);
@@ -1069,13 +1104,14 @@
       layout.yaxis.constrain = 'domain';
       layout.xaxis.constrain = 'domain';
     }
-    applyLabels('section', layout);
+    const traces = sectionTraces(ss);
+    applyLabels('section', layout, traces);
     const note = lblText('section', 'note');
     if (state.scale !== 1 && state.scale > 0 && note) {
       layout.annotations = [{ text: esc(note.replace(/\{倍率\}/g, state.scale)), xref: 'paper', yref: 'paper', x: 1, y: 0, xanchor: 'right', yanchor: 'bottom', showarrow: false, font: { color: '#b45309' } }];
     }
     // 縦横比固定（scaleanchor）時は Plotly.react だと手入力の軸範囲が反映されないため毎回描き直す
-    Plotly.newPlot(el, sectionTraces(ss), layout, plotCfg);
+    Plotly.newPlot(el, traces, layout, plotCfg);
   }
 
   // 厚み曲線用のサンプル距離（対数 or 等間隔）
@@ -1126,7 +1162,7 @@
     });
     Plotly.react($('plotThick'), traces, applyLabels('thick', Object.assign({}, common, {
       xaxis: Object.assign({}, xaxis), yaxis: { type: log ? 'log' : 'linear', exponentformat: 'none' },
-    })), plotCfg);
+    }), traces), plotCfg);
 
     // 基準セットとの差
     const others = pairs.slice(1);
@@ -1143,7 +1179,7 @@
     });
     Plotly.react($('plotDiff'), dtraces, applyLabels('diff', Object.assign({}, common, {
       xaxis: Object.assign({}, xaxis), yaxis: { zeroline: true, zerolinecolor: '#666', exponentformat: 'none' },
-    })), plotCfg);
+    }), dtraces), plotCfg);
   }
 
   function renderTipPlot() {

@@ -38,6 +38,18 @@
     return { x, z, meta };
   }
 
+  // Z の単位を推定: 1（mm）または 0.001（µm → mm に換算）
+  //   去年までの書き出し（情報欄のない X/Z の2列だけのファイル）は Z が µm で保存されている。
+  //   刃の断面で Z の変化幅が X の測定長の 20 倍を超えることはないので、それを超えれば µm とみなす
+  function guessZScale(prof) {
+    if (!prof || Object.keys(prof.meta || {}).length) return 1;
+    const { x, z } = prof;
+    let zmin = Infinity, zmax = -Infinity;
+    for (let i = 0; i < z.length; i++) { if (z[i] < zmin) zmin = z[i]; if (z[i] > zmax) zmax = z[i]; }
+    const xspan = Math.abs(x[x.length - 1] - x[0]);
+    return xspan > 0 && zmax - zmin > 20 * xspan ? 0.001 : 1;
+  }
+
   // ファイル名から 右/左 と 包丁名（ペアのキー）を推定
   // 例: no14_r50_001 → side 'R', key 'no14_50'
   function guessSideAndKey(filename, meta) {
@@ -343,7 +355,7 @@
   }
 
   root.HasakiCore = {
-    decodeText, parseProfile, guessSideAndKey, guessInvertZ, guessZ, REVERSE_Z_OFFSET, detectTip,
+    decodeText, parseProfile, guessZScale, guessSideAndKey, guessInvertZ, guessZ, REVERSE_Z_OFFSET, detectTip,
     alignSide, alignPair, buildSection, shiftZ, matchZ, matchZTilt, rotate, thicknessAt, includedAngle, interp, decimate, fitSlope,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
