@@ -18,7 +18,7 @@
   function addSet(name) {
     const used = new Set(state.sets.map(s => s.color));
     const color = COLORS.find(c => !used.has(c)) || COLORS[state.sets.length % COLORS.length];
-    const set = { id: state.nextId++, name: name || `セット${state.sets.length + 1}`, color, visible: true, R: null, L: null, dz: 0, rot: 0, thkD: 0, thkT: '',   // thkT: 実測の厚み [mm]（空欄で使わない）
+    const set = { id: state.nextId++, name: name || `セット${state.sets.length + 1}`, color, visible: true, R: null, L: null, dz: 0, rot: 0,
       dash: name === '研磨前' ? 'dash' : 'solid' };   // 線の種類（両面共通）
     state.sets.push(set);
     return set;
@@ -260,9 +260,6 @@
       const R = pair ? pair.R : s.R && C.alignSide(s.R.prof, s.R.tipX, s.R.invertZ, s.R.reverseX);
       const L = pair ? pair.L : s.L && C.alignSide(s.L.prof, s.L.tipX, s.L.invertZ, s.L.reverseX);
       s.sec0 = C.buildSection(R, L, level);
-      // 実測の厚みに合わせる（上下面の間隔が分からないファイル用）
-      const thkT = parseFloat(s.thkT);
-      if (Number.isFinite(thkT)) s.sec0 = C.setThickness(s.sec0, s.thkD || 0, thkT);
       // 傾き補正（原点まわりの回転）→ Z方向の平行移動（セットごと）
       const a = s.rot * Math.PI / 180;
       const rot = p => p && a ? C.rotate(p, a) : p;
@@ -330,22 +327,10 @@
 
   // 先端の上下間隔が不自然（負 or 5mm超）なら警告
   function gapWarn(s) {
-    if (!s.sec0 || !s.sec0.R || !s.sec0.L || Number.isFinite(parseFloat(s.thkT))) return '';
-    // 去年までの形式（Z が µm・情報欄なし）は上下面の間隔が分からない
-    if (s.R.zUm || s.L.zUm) return `<div class="warn" style="color:var(--warn);font-size:12px">去年までの形式のファイルは上下面の間隔（先端の厚み）が分かりません。下の「厚み合わせ」に実測の厚みを入れてください。</div>`;
-    if ($('alignMode').value !== 'abs') return '';
+    if ($('alignMode').value !== 'abs' || !s.sec0 || !s.sec0.R || !s.sec0.L) return '';
     const t = C.thicknessAt(s.sec0, 0);
     if (!Number.isFinite(t) || (t > -0.005 && t < 5)) return '';
     return `<div class="warn" style="color:var(--warn);font-size:12px">先端の厚みが ${t.toFixed(3)} mm と不自然です。「刃先位置の調整」欄の Z反転・Z補正 を確認してください。</div>`;
-  }
-
-  // 実測の厚みに合わせる欄（右面・左面がそろったセットのみ）
-  function thkRow(s) {
-    if (!s.R || !s.L) return '';
-    return `<div class="ctrl" style="margin:6px 0 0" title="上下面の間隔の情報がないファイル（去年までの形式など）で、ノギス等で測った厚みに合わせます。空欄なら使いません">
-      <label>厚み合わせ</label><span class="muted">刃先から</span>
-      <input type="number" class="thkD" step="0.1" min="0" value="${s.thkD || 0}" style="width:64px"><span class="muted">mm で厚み</span>
-      <input type="number" class="thkT" step="0.001" min="0" value="${esc(s.thkT)}" placeholder="使わない" style="width:80px"><span class="muted">mm</span></div>`;
   }
 
   function zRow(s) {
@@ -389,7 +374,6 @@
           ${state.sets.length > DEFAULT_SETS.length ? '<button class="small" data-act="del" title="このセットの枠ごと削除">セット削除</button>' : ''}
         </div>
         <div class="slots">${slot('R')}${slot('L')}</div>${warn}${gapWarn(s)}
-        ${thkRow(s)}
         ${zRow(s)}
       </div>`;
     }).join('');
@@ -410,9 +394,9 @@
         } else if (b.dataset.act === 'up' && i > 0) {
           // 中身だけ入れ替え（名前・色・表示は枠に残す）
           const o = state.sets[i - 1];
-          for (const k of ['R', 'L', 'dz', 'rot', 'thkD', 'thkT']) [o[k], s[k]] = [s[k], o[k]];
+          for (const k of ['R', 'L', 'dz', 'rot']) [o[k], s[k]] = [s[k], o[k]];
         } else if (b.dataset.act === 'clear') {
-          s.R = s.L = null; s.dz = 0; s.rot = 0; s.thkD = 0; s.thkT = '';
+          s.R = s.L = null; s.dz = 0; s.rot = 0;
           if (!findFile(state.selectedId)) state.selectedId = allFiles()[0] ? allFiles()[0].id : null;
         } else if (b.dataset.act === 'del') {
           if ((s.R || s.L) && !confirm(`「${s.name}」を削除しますか？`)) return;
@@ -421,9 +405,6 @@
         }
         refreshAll();
       });
-      const thkD = div.querySelector('.thkD'), thkT = div.querySelector('.thkT');
-      if (thkD) thkD.onchange = e => { const v = parseFloat(e.target.value); s.thkD = Number.isFinite(v) && v >= 0 ? v : 0; refreshAll(); };
-      if (thkT) thkT.onchange = e => { const v = parseFloat(e.target.value); s.thkT = Number.isFinite(v) ? String(v) : ''; refreshAll(); };
       const dzIn = div.querySelector('.dz');
       const rotIn = div.querySelector('.rot');
       if (rotIn) rotIn.onchange = e => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) { s.rot = v; refreshAll(); } };

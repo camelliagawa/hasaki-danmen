@@ -336,16 +336,6 @@
     return at(sec.R, -d) - at(sec.L, -d);
   }
 
-  // 刃先から距離 d の厚みが t [mm] になるよう、右面を上・左面を下へ同じ量だけ離す（近づける）
-  //   上下面の位置関係の情報がないファイル（去年までの形式など）で、実測した厚みに合わせるため
-  function setThickness(sec, d, t) {
-    if (!sec.R || !sec.L || !Number.isFinite(t)) return sec;
-    const cur = thicknessAt(sec, d);
-    if (!Number.isFinite(cur)) return sec;
-    const h = (t - cur) / 2;
-    return Object.assign({}, sec, { R: shiftZ(sec.R, h), L: shiftZ(sec.L, -h) });
-  }
-
   // 0〜d 区間の直線近似による刃角（両面のなす角）[°]
   function includedAngle(sec, d) {
     if (!sec.R || !sec.L) return NaN;
@@ -366,6 +356,6 @@
 
   root.HasakiCore = {
     decodeText, parseProfile, guessZScale, guessSideAndKey, guessInvertZ, guessZ, REVERSE_Z_OFFSET, detectTip,
-    alignSide, alignPair, buildSection, shiftZ, matchZ, matchZTilt, rotate, thicknessAt, setThickness, includedAngle, interp, decimate, fitSlope,
+    alignSide, alignPair, buildSection, shiftZ, matchZ, matchZTilt, rotate, thicknessAt, includedAngle, interp, decimate, fitSlope,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
